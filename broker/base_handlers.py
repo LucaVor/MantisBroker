@@ -1,0 +1,74 @@
+from .dock import make_request
+import logging
+import pickle
+
+logger = logging.getLogger(__name__)
+
+MESSAGE_HANDLERS = {}
+
+def register_handler(message_type):
+    """
+    Decorator to register a handler for a specific message type.
+    """
+    def decorator(func):
+        MESSAGE_HANDLERS[message_type] = func
+        return func
+    
+    return decorator
+
+async def handle_message(websocket, raw_message):
+    """
+    Parses a raw message (pickled bytes), identifies its type, and dispatches to the appropriate handler.
+    """
+    try:
+        message_data = pickle.loads(raw_message)
+        message_type = message_data.get("type")
+        message_payload = message_data.get("message", {})
+
+        if not message_type:
+            logger.warning(f"Received message without 'type' field: {message_data}")
+            await handle_unknown_type(websocket, message_payload)
+            return
+
+        handler = MESSAGE_HANDLERS.get(message_type)
+
+        if handler:
+            await handler(websocket, message_payload)
+        else:
+            await handle_default(websocket, message_type, message_payload)
+
+        logger.info(f"Request of '{message_type}' type processed successfully")
+
+    except pickle.UnpicklingError:
+        logger.error(f"Could not unpickle message: {raw_message}")
+
+    except Exception as e:
+        logger.error(f"Error handling request. Exception: {e}")
+
+async def handle_default(websocket, message_type: str, message_data: dict):
+    """
+    Default handler for message types that don't have a specific handler.
+    """
+    logger.info(f"No specific handler for type '{message_type}'. Message: {message_data}")
+
+async def handle_unknown_type(websocket, message_data: dict):
+    """
+    Handler for messages where the 'type' field is missing.
+    """
+    logger.warning(f"Received message with no 'type' field: {message_data}")
+
+@register_handler("broker.proxied.docker")
+async def handle_docker_proxy(websocket, message_data: dict):
+    """
+    Handles messages of type 'broker.proxied.docker'.
+    Sends the response using pickle serialization.
+    """
+    reply_channel = message_data.get("reply_channel")
+    response = make_request(message_data)
+
+    response_payload = {
+        "reply_channel": reply_channel,
+        "message": response
+    }
+    
+    await websocket.send(pickle.dumps(response_payload))
