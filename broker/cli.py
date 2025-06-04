@@ -42,5 +42,10 @@ def config():
     print (f"Broker Host: {BROKER_HOST}")
     print ("Configuration is loaded from environment variables or defaults.")
 
+@cli.command()
+def help():
+    """Displays this help message."""
+    click.echo(cli.get_help(click.Context(cli)))
+
 if __name__ == "__main__":
     cli()

@@ -8,6 +8,16 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+def get_client () -> docker.DockerClient:
+    """
+    Returns a Docker client instance connected to the Docker daemon.
+    
+    Raises:
+        DockerException: If the Docker client cannot be initialized.
+    """
+    client = docker.from_env()
+    return client
+
 def healthy ():
     """
     Check if the Docker client can connect to the Docker daemon.
@@ -58,7 +68,7 @@ def make_request(representation: Dict[str, Any]) -> Tuple[int, Dict[str, str], b
             raise ValueError(f"Expected '{name}' to be of type {expected_type.__name__}, got {type(value).__name__} instead.")
 
     try:
-        client = docker.from_env().api
+        client = get_client ().api
         logger.debug ("Initialized Docker API client successfully.")
         
     except DockerException as e:
@@ -77,6 +87,20 @@ def make_request(representation: Dict[str, Any]) -> Tuple[int, Dict[str, str], b
     validate_typing (params, dict, 'GET')
     validate_typing (post_data, dict, 'POST')
     validate_typing (body_str, str, 'body')
+
+    original_headers = req_headers.copy().items()
+    for k, v in original_headers:
+        if k.startswith("Fauxm-"):
+            req_headers[k[6:]] = v
+
+    print("\n" + "=" * 50)
+    print (method)
+    print (path)
+    print (json.dumps(req_headers, indent=2))
+    print (json.dumps(params, indent=2))
+    print (json.dumps(post_data, indent=2))
+    print (body_str)
+    print("=" * 50 + "\n")
 
     logger.debug ("Validated request parameters successfully.")
 
@@ -107,7 +131,7 @@ def make_request(representation: Dict[str, Any]) -> Tuple[int, Dict[str, str], b
     
     # parse the path to ensure it's a valid Docker API endpoint
     try:
-        target_url = client._url(path)
+        target_url = client._url(path, versioned_api=False)
     except Exception as e: 
         raise ValueError(f"Invalid 'path' format for Docker API: {path}. Error: {e}") from e
 

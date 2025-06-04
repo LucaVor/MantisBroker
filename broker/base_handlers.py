@@ -1,6 +1,7 @@
-from .dock import make_request
+from .dock import make_request, get_client
 import logging
 import pickle
+import traceback
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ async def handle_message(websocket, raw_message):
 
     except Exception as e:
         logger.error(f"Error handling request. Exception: {e}")
+        logger.debug (traceback.format_exc())
 
 async def handle_default(websocket, message_type: str, message_data: dict):
     """
@@ -65,6 +67,33 @@ async def handle_docker_proxy(websocket, message_data: dict):
     """
     reply_channel = message_data.get("reply_channel")
     response = make_request(message_data)
+
+    response_payload = {
+        "reply_channel": reply_channel,
+        "message": response
+    }
+    
+    await websocket.send(pickle.dumps(response_payload))
+
+@register_handler("broker.proxied.exec")
+async def handle_exec_proxy(websocket, message_data: dict):
+    """
+    Handles messages of type 'broker.proxied.exec'.
+    Sends the response using pickle serialization.
+    """
+    reply_channel = message_data.get("reply_channel")
+    client = get_client ()
+
+    # run command in the specified container
+    container = client.containers.get(message_data.get("container_id"))
+    result = container.exec_run(*message_data.get("args", []),
+                                **message_data.get("kwargs", {}))
+    
+    result_output = result.output
+    if isinstance(result_output, bytes):
+        result_output = result_output.decode('utf-8')
+
+    response = [result.exit_code, result_output]
 
     response_payload = {
         "reply_channel": reply_channel,
