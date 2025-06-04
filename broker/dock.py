@@ -93,15 +93,6 @@ def make_request(representation: Dict[str, Any]) -> Tuple[int, Dict[str, str], b
         if k.startswith("Fauxm-"):
             req_headers[k[6:]] = v
 
-    print("\n" + "=" * 50)
-    print (method)
-    print (path)
-    print (json.dumps(req_headers, indent=2))
-    print (json.dumps(params, indent=2))
-    print (json.dumps(post_data, indent=2))
-    print (body_str)
-    print("=" * 50 + "\n")
-
     logger.debug ("Validated request parameters successfully.")
 
     method = method.upper()

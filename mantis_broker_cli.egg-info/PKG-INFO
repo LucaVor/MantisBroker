@@ -1,0 +1,19 @@
+Metadata-Version: 2.4
+Name: mantis-broker-cli
+Version: 0.1.0
+Summary: Mantis Broker CLI tool
+Author-email: Your Name <you@example.com>
+Classifier: Programming Language :: Python :: 3
+Classifier: License :: OSI Approved :: MIT License
+Classifier: Operating System :: OS Independent
+Requires-Python: >=3.8
+Description-Content-Type: text/markdown
+Requires-Dist: certifi==2025.4.26
+Requires-Dist: charset-normalizer==3.4.2
+Requires-Dist: click==8.2.1
+Requires-Dist: docker==7.1.0
+Requires-Dist: idna==3.10
+Requires-Dist: python-dotenv==1.1.0
+Requires-Dist: requests==2.32.3
+Requires-Dist: urllib3==2.4.0
+Requires-Dist: websockets==15.0.1

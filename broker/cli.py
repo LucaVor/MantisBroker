@@ -20,7 +20,7 @@ def cli(verbose: bool):
 
 @cli.command()
 @click.argument("broker_token", required=True, type=str)
-@click.argument("user_id", required=False, type=str)
+@click.argument("user_id", required=True, type=str)
 def connect(broker_token: str, user_id: str):
     """Connects to the Mantis Broker."""
     print (f"Attempting to connect to broker with token: {broker_token[:5]}... [HOST: {BROKER_HOST}]")
