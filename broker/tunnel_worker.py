@@ -17,6 +17,7 @@ async def connect_to_broker(broker_token: str, user_id: str):
         async with websockets.connect(
             BROKER_HOST,
             additional_headers=headers,
+            max_size=10 * 1024 * 1024,
         ) as websocket:
             print (f"Connected to broker at {BROKER_HOST}")
 

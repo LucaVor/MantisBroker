@@ -2,7 +2,9 @@ import docker
 from docker.errors import DockerException
 import requests.exceptions
 from typing import Dict, Tuple, Any
-import json
+from .config import BROKER_QUERY_PATH
+import io
+import tarfile
 import os
 import logging
 
@@ -79,19 +81,14 @@ def make_request(representation: Dict[str, Any]) -> Tuple[int, Dict[str, str], b
     req_headers = representation.get('headers', {})
     params = representation.get('GET', {})
     post_data = representation.get('POST', {})
-    body_str = representation.get('body', '')
+    body_bytes = representation.get('body', b'')
 
     validate_typing (method, str, 'method')
     validate_typing (path, str, 'path')
     validate_typing (req_headers, dict, 'headers')
     validate_typing (params, dict, 'GET')
     validate_typing (post_data, dict, 'POST')
-    validate_typing (body_str, str, 'body')
-
-    original_headers = req_headers.copy().items()
-    for k, v in original_headers:
-        if k.startswith("Fauxm-"):
-            req_headers[k[6:]] = v
+    validate_typing (body_bytes, bytes, 'body')
 
     logger.debug ("Validated request parameters successfully.")
 
@@ -106,8 +103,8 @@ def make_request(representation: Dict[str, Any]) -> Tuple[int, Dict[str, str], b
     payload_data = None 
 
     # if body is provided, it is the primary payload
-    if body_str is not None:
-        payload_data = body_str
+    if body_bytes is not None:
+        payload_data = body_bytes
 
     # post data may be JSON or form data
     elif post_data is not None: 
@@ -161,3 +158,54 @@ def make_request(representation: Dict[str, Any]) -> Tuple[int, Dict[str, str], b
     
     except Exception as e:
         raise RuntimeError(f"An unexpected error occurred while making request to Docker API endpoint '{path}': {e}") from e
+    
+def archive_file_into(broker_token: str, file_path: str, target_path: str) -> None:
+    """
+    Archives a file into a Docker container.
+
+    Args:
+        container_id (str): The ID of the Docker container.
+        file_path (str): The path to the file on the host machine.
+        target_path (str): The destination path inside the container.
+
+    Raises:
+        DockerException: If the Docker client cannot be initialized or if the operation fails.
+    """
+    # get the container id from the broker API
+    container_request = requests.get(BROKER_QUERY_PATH.rstrip('/') + f"/{broker_token}/containerid/")
+    if container_request.status_code != 200:
+        logger.error(f"Failed to retrieve container ID for broker token '{broker_token}': {container_request.text}")
+        return
+
+    # validate the response
+    container_id = container_request.json().get('container_id')
+    if not isinstance(container_id, str) or not container_id:
+        logger.error(f"Invalid container ID retrieved for broker token '{broker_token}': {container_id}")
+        return
+
+    # file_path must be an absolute, normalized path
+    file_path = os.path.abspath(os.path.normpath(file_path))
+
+    # Use /tmp as the target directory, which exists in most containers
+    target_path = os.path.join('/tmp', target_path.lstrip('/'))
+    target_path = os.path.normpath(target_path)
+    if not target_path.startswith('/'):
+        target_path = '/' + target_path
+
+    # get docker information
+    client = get_client()
+    container = client.containers.get(container_id)
+
+    # dump information into tar stream and send it to the container
+    tarstream = io.BytesIO()
+    with tarfile.open(fileobj=tarstream, mode='w') as tar:
+        tar.add(file_path, arcname=os.path.basename(target_path))
+    
+    tarstream.seek(0)
+
+    success = container.put_archive(path=os.path.dirname(target_path), data=tarstream)
+
+    if success:
+        print (f"Archived file '{file_path}' into container '{container_id}' at '{target_path}'.")
+    else:
+        logger.error(f"Failed to archive file '{file_path}' into container '{container_id}' at '{target_path}'.")

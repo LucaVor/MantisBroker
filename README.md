@@ -49,12 +49,18 @@ python -m broker.cli connect <BROKER_TOKEN> <USER_ID>
 
 # Show config
 python -m broker.cli config
+
+# Archive a file into a container via the broker
+# you may access the corresponding file in the Mantis notebook
+# from /dump/<TARGET_PATH>
+python -m broker.cli archive <BROKER_TOKEN> <FILE_PATH> <TARGET_PATH>
 ```
 
 Or, if installed as a CLI:
 
 ```bash
 brokerm connect <BROKER_TOKEN> <USER_ID>
+brokerm archive <BROKER_TOKEN> <FILE_PATH> <TARGET_PATH>
 ```
 
 ## Configuration

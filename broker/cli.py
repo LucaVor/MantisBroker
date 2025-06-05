@@ -3,7 +3,7 @@ import click
 import logging
 from .config import BROKER_HOST
 from .tunnel_worker import connect_to_broker
-from .dock import healthy
+from .dock import healthy, archive_file_into
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +41,18 @@ def config():
     """Displays the current configuration of the Mantis Broker."""
     print (f"Broker Host: {BROKER_HOST}")
     print ("Configuration is loaded from environment variables or defaults.")
+
+@cli.command()
+@click.argument("broker_token", required=True, type=str)
+@click.argument("file_path", required=True, type=str)
+@click.argument("target_path", required=True, type=str)
+def archive(broker_token: str, file_path: str, target_path: str):
+    """Archives a file into the Mantis Broker."""    
+    try:
+        archive_file_into(broker_token, file_path, target_path)
+
+    except Exception as e:
+        print (f"Error archiving file: {e}")
 
 @cli.command()
 def help():
