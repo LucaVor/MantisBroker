@@ -32,7 +32,7 @@ def healthy ():
             'headers': {'Accept': 'application/json'},
             'GET': {},
             'POST': {},
-            'body': ''
+            'body': b''
         })
 
         return response["status_code"] == 200
