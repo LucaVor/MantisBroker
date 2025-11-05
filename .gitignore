@@ -59,3 +59,5 @@ Thumbs.db
 # dotenv environment variables
 .env
 .env.*
+notebook-context/
+./notebook-context/

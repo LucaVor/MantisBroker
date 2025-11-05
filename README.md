@@ -35,6 +35,31 @@ A command-line tool for interacting with the Mantis Broker, which proxies Docker
    pip install .
    ```
 
+4. Prebuild Notebook Dockerfile
+
+   ```bash
+   mkdir -p ./notebook-context && docker build -f ./broker/notebook.Dockerfile -t mantis-notebook:latest ./notebook-context
+   ```
+
+5. For GPU utilization
+
+   Ensure that the host has recent NVIDIA drivers and install `nvidia-container-toolkit`. Restart Docker after so the `nvidia` runtime is available. The `MantisAI Backend` will request GPU access automatically.
+   ```bash
+   sudo apt install -y nvidia-cuda-toolkit
+   ```
+   ```bash
+   # Add the NVIDIA GPG key and repository
+   curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg \
+   && curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | \
+      sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' | \
+      sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+
+   # Update your package list
+   sudo apt-get update
+   ```
+   ```bash
+   sudo apt-get install -y nvidia-container-toolkit
+   ```
 ## Usage
 
 ```bash

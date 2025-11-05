@@ -2,6 +2,7 @@ from .dock import make_request, get_client
 import logging
 import pickle
 import traceback
+import types
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,9 @@ async def handle_message(websocket, raw_message):
     try:
         message_data = pickle.loads(raw_message)
         message_type = message_data.get("type")
+        print("Received message of type:", message_type)
         message_payload = message_data.get("message", {})
+        print("Message payload:", message_payload)
 
         if not message_type:
             logger.warning(f"Received message without 'type' field: {message_data}")
@@ -34,8 +37,10 @@ async def handle_message(websocket, raw_message):
         handler = MESSAGE_HANDLERS.get(message_type)
 
         if handler:
+            print("Has specific handler for type:", message_type)
             await handler(websocket, message_payload)
         else:
+            print("No specific handler for type:", message_type)
             await handle_default(websocket, message_type, message_payload)
 
         logger.info(f"Request of '{message_type}' type processed successfully")
@@ -66,7 +71,11 @@ async def handle_docker_proxy(websocket, message_data: dict):
     Sends the response using pickle serialization.
     """
     reply_channel = message_data.get("reply_channel")
+    print("Handling docker proxy message, reply channel:", reply_channel)
     response = make_request(message_data)
+    print("Docker proxy response:", response)
+    print("Docker proxy response type:", type(response))
+    print("Docker proxy response content:", str(response))
 
     response_payload = {
         "reply_channel": reply_channel,
@@ -90,10 +99,36 @@ async def handle_exec_proxy(websocket, message_data: dict):
                                 **message_data.get("kwargs", {}))
     
     result_output = result.output
-    if isinstance(result_output, bytes):
-        result_output = result_output.decode('utf-8')
+
+    if result_output is None:
+        result_output = ""
+    elif isinstance(result_output, (bytes, bytearray)):
+        result_output = result_output.decode('utf-8', errors='replace')
+    elif isinstance(result_output, str):
+        pass
+    elif isinstance(result_output, types.GeneratorType) or (hasattr(result_output, '__iter__') and not isinstance(result_output, (bytes, bytearray, str))):
+        stream_obj = result_output
+        collected_chunks = []
+
+        for chunk in stream_obj:
+            if isinstance(chunk, (bytes, bytearray)):
+                chunk = chunk.decode('utf-8', errors='replace')
+
+            collected_chunks.append(chunk)
+
+        if hasattr(stream_obj, 'close'):
+            try:
+                stream_obj.close()
+            except Exception:
+                logger.debug("Failed to close exec stream.", exc_info=True)
+
+        result_output = collected_chunks
+        
+    else:
+        result_output = str(result_output)
 
     response = [result.exit_code, result_output]
+    print(response)
 
     response_payload = {
         "reply_channel": reply_channel,
