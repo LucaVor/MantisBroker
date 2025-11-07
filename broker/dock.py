@@ -1,10 +1,12 @@
 import docker
 from docker.errors import DockerException
+import requests
 import requests.exceptions
 from typing import Dict, Tuple, Any
 from .config import BROKER_QUERY_PATH
 import io
 import tarfile
+import tempfile
 import os
 import logging
 
@@ -161,16 +163,23 @@ def make_request(representation: Dict[str, Any]) -> Tuple[int, Dict[str, str], b
     
 def archive_file_into(broker_token: str, file_path: str, target_path: str) -> None:
     """
-    Archives a file into a Docker container.
+    Archives a file into a Docker container by sending it in chunks,
+    then reconstructing it inside the container.
 
     Args:
-        container_id (str): The ID of the Docker container.
+        broker_token (str): The broker token to identify the container.
         file_path (str): The path to the file on the host machine.
         target_path (str): The destination path inside the container.
 
     Raises:
         DockerException: If the Docker client cannot be initialized or if the operation fails.
     """
+    import time
+    import gc
+    
+    CHUNK_SIZE = 5 * 1024 * 1024
+    DELAY_BETWEEN_CHUNKS = 0.05
+    
     # get the container id from the broker API
     container_request = requests.get(BROKER_QUERY_PATH.rstrip('/') + f"/{broker_token}/containerid/")
     if container_request.status_code != 200:
@@ -185,7 +194,14 @@ def archive_file_into(broker_token: str, file_path: str, target_path: str) -> No
 
     # file_path must be an absolute, normalized path
     file_path = os.path.abspath(os.path.normpath(file_path))
-
+    
+    if not os.path.isfile(file_path):
+        logger.error(f"File not found: {file_path}")
+        return
+    
+    file_size = os.path.getsize(file_path)
+    file_name = os.path.basename(file_path)
+    
     # Use /tmp as the target directory, which exists in most containers
     target_path = os.path.join('/tmp', target_path.lstrip('/'))
     target_path = os.path.normpath(target_path)
@@ -195,17 +211,105 @@ def archive_file_into(broker_token: str, file_path: str, target_path: str) -> No
     # get docker information
     client = get_client()
     container = client.containers.get(container_id)
-
-    # dump information into tar stream and send it to the container
-    tarstream = io.BytesIO()
-    with tarfile.open(fileobj=tarstream, mode='w') as tar:
-        tar.add(file_path, arcname=os.path.basename(target_path))
     
-    tarstream.seek(0)
+    print(f"Uploading '{file_name}' ({file_size:,} bytes) to container '{container_id[:12]}'...")
+    
+    chunk_prefix = f"mantis_chunk_{int(time.time())}_{os.getpid()}"
+    chunk_dir = "/tmp"
+    
+    chunk_num = 0
+    bytes_sent = 0
+    last_progress_print = 0
+    
+    try:
+        with open(file_path, 'rb') as f:
+            while True:
+                chunk_data = f.read(CHUNK_SIZE)
+                if not chunk_data:
+                    break
+                
+                chunk_size = len(chunk_data)
+                chunk_name = f"{chunk_prefix}.part{chunk_num:04d}"
+                
+                tar_buffer = io.BytesIO()
+                with tarfile.open(fileobj=tar_buffer, mode='w') as tar:
+                    tarinfo = tarfile.TarInfo(name=chunk_name)
+                    tarinfo.size = chunk_size
+                    tar.addfile(tarinfo, io.BytesIO(chunk_data))
+                
+                tar_buffer.seek(0)
+                tar_data = tar_buffer.read()
+                
+                max_retries = 3
+                for attempt in range(max_retries):
+                    try:
+                        container.put_archive(path=chunk_dir, data=tar_data)
+                        break
 
-    success = container.put_archive(path=os.path.dirname(target_path), data=tarstream)
+                    except Exception as e:
+                        if attempt == max_retries - 1:
+                            raise
 
-    if success:
-        print (f"Archived file '{file_path}' into container '{container_id}' at '{target_path}'.")
-    else:
-        logger.error(f"Failed to archive file '{file_path}' into container '{container_id}' at '{target_path}'.")
+                        logger.warning(f"Retry {attempt + 1}/{max_retries} for chunk {chunk_num}: {e}")
+                        time.sleep(0.5)
+                
+                tar_buffer.close()
+                del tar_data
+                del chunk_data
+                
+                bytes_sent += chunk_size
+                chunk_num += 1
+                
+                progress = (bytes_sent / file_size) * 100
+                if progress - last_progress_print >= 1.0 or bytes_sent == file_size:
+                    print(f"  Progress: {progress:.1f}% ({bytes_sent:,} / {file_size:,} bytes) - Chunk {chunk_num}")
+                    last_progress_print = progress
+                
+                time.sleep(DELAY_BETWEEN_CHUNKS)
+                
+                if chunk_num % 50 == 0:
+                    gc.collect()
+    
+    except Exception as e:
+        logger.error(f"Failed to upload chunks: {e}")
+
+        try:
+            cleanup_cmd = f"rm -f {chunk_dir}/{chunk_prefix}.part*"
+            container.exec_run(cleanup_cmd, detach=True)
+        except:
+            pass
+
+        raise
+    
+    print(f"Upload complete. Sent {chunk_num} chunks.")
+    print(f"Reconstructing file in container at '{target_path}'...")
+    
+    # Construct the reconstruction command
+    reconstruct_cmd = (
+        f"sh -c '"
+        f"mkdir -p \"$(dirname \"{target_path}\")\" && "
+        f"cat {chunk_dir}/{chunk_prefix}.part* > \"{target_path}\" && "
+        f"rm -f {chunk_dir}/{chunk_prefix}.part* && "
+        f"echo \"File reconstructed successfully at {target_path}\"'"
+    )
+    
+    # Execute the reconstruction command
+    try:
+        exec_result = container.exec_run(reconstruct_cmd, detach=False)
+        
+        if exec_result.exit_code == 0:
+            print(f"✓ File successfully archived to '{target_path}' in container '{container_id[:12]}'")
+            if exec_result.output:
+                output_str = exec_result.output.decode('utf-8', errors='replace').strip()
+                if output_str:
+                    print(f"  Container output: {output_str}")
+
+        else:
+            logger.error(f"Failed to reconstruct file in container. Exit code: {exec_result.exit_code}")
+            if exec_result.output:
+                error_output = exec_result.output.decode('utf-8', errors='replace').strip()
+                logger.error(f"  Error output: {error_output}")
+                
+    except Exception as e:
+        logger.error(f"Failed to reconstruct file: {e}")
+        raise

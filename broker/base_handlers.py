@@ -3,6 +3,7 @@ import logging
 import pickle
 import traceback
 import types
+import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +70,14 @@ async def handle_docker_proxy(websocket, message_data: dict):
     """
     Handles messages of type 'broker.proxied.docker'.
     Sends the response using pickle serialization.
+    Run in executor to prevent blocking the event loop.
     """
     reply_channel = message_data.get("reply_channel")
     print("Handling docker proxy message, reply channel:", reply_channel)
-    response = make_request(message_data)
+    
+    loop = asyncio.get_event_loop()
+    response = await loop.run_in_executor(None, make_request, message_data)
+    
     print("Docker proxy response:", response)
     print("Docker proxy response type:", type(response))
     print("Docker proxy response content:", str(response))
@@ -89,10 +94,33 @@ async def handle_exec_proxy(websocket, message_data: dict):
     """
     Handles messages of type 'broker.proxied.exec'.
     Sends the response using pickle serialization.
+    Run in executor to prevent blocking the event loop.
     """
     reply_channel = message_data.get("reply_channel")
-    client = get_client ()
+    
+    loop = asyncio.get_event_loop()
+    response = await loop.run_in_executor(
+        None, 
+        _execute_docker_command, 
+        message_data
+    )
+    
+    print(response)
 
+    response_payload = {
+        "reply_channel": reply_channel,
+        "message": response
+    }
+    
+    await websocket.send(pickle.dumps(response_payload))
+
+def _execute_docker_command(message_data: dict):
+    """
+    Synchronous helper function to execute Docker commands.
+    Runs in thread pool via run_in_executor.
+    """
+    client = get_client()
+    
     # run command in the specified container
     container = client.containers.get(message_data.get("container_id"))
     result = container.exec_run(*message_data.get("args", []),
@@ -127,12 +155,4 @@ async def handle_exec_proxy(websocket, message_data: dict):
     else:
         result_output = str(result_output)
 
-    response = [result.exit_code, result_output]
-    print(response)
-
-    response_payload = {
-        "reply_channel": reply_channel,
-        "message": response
-    }
-    
-    await websocket.send(pickle.dumps(response_payload))
+    return [result.exit_code, result_output]
