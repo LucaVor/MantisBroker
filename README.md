@@ -96,6 +96,15 @@ Set the broker host in a `.env` file:
 BROKER_HOST=ws://localhost:8000/ws/broker/connect/
 ```
 
+### WebSocket payload chunking
+
+Large Docker API responses are now streamed over multiple WebSocket frames to avoid the 1009 "message too big" close code. Two environment variables control the behaviour:
+
+- `BROKER_MAX_INLINE_PAYLOAD_BYTES` – payloads smaller than this threshold are still sent inline in a single message. Defaults to `524288` (512 KiB).
+- `BROKER_CHUNK_SIZE_BYTES` – chunk size used when streaming big payloads. Defaults to `262144` (256 KiB).
+
+When chunking is active the broker emits a metadata message followed by `total_chunks` data messages that share the same `message_id`. Each data message carries raw bytes in `message['data']`. A cooperating receiver can reconstruct the original body by ordering the chunks by `chunk_index` and concatenating them. The metadata message exposes `content_length`, `chunk_size`, and a SHA-256 checksum (`checksum_sha256`) that can be used to validate the reassembled content.
+
 ## Development
 
 - Code is in the `broker/` directory.
